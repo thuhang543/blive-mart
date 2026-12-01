@@ -16,7 +16,7 @@
 @media(max-width:680px){.top{height:62px;padding-inline:12px}.logo{font-size:16px;gap:6px}.mark{width:29px;height:29px;font-size:18px}.mode button{padding:7px 9px;font-size:13px}.shell{display:block}aside{border-right:0;border-bottom:1px solid var(--line);padding:7px 10px;gap:4px}.navtitle{display:none}nav{display:flex;overflow:auto;gap:3px}nav button{white-space:nowrap;padding:8px;font-size:13px}nav span{width:17px}.note{margin:1px 8px;font-size:13px}main{padding:20px 12px}.intro{align-items:flex-start;flex-direction:column;margin-bottom:15px}.hero{padding:16px;align-items:flex-start}.hero>.badge{white-space:normal;text-align:center}.metrics{gap:6px}.metric{padding:9px}.metric b{font-size:18px}.metric span{font-size:12px}.card{padding:15px}.fields{gap:10px}.fields label{min-width:0}.row{gap:6px}.actions button{flex-grow:1}}
 @media(prefers-reduced-motion:no-preference){button:hover:not(:disabled),a:hover{filter:brightness(.92)}}
 </style>
-<link rel="stylesheet" href="./current-interface.css">
+<link rel="stylesheet" href="./current-interface.css?v=packages-wallet">
 </head>
 <body>
 <div class="shell">
@@ -33,7 +33,7 @@
 <aside id="side-menu"><nav id="nav" aria-label="Điều hướng chính"></nav><a class="note" href="./BLive-Mart-note-chuc-nang.md" download>Tải note chức năng</a></aside>
 <main id="main"></main>
 </div>
-<script src="./exclusive-workflow.js"></script>
+<script src="./exclusive-workflow.js?v=packages-wallet"></script>
 <script>
 const main = document.querySelector('#main');
 const nav = document.querySelector('#nav');
@@ -570,14 +570,20 @@ function userTerritories(r,ids,title='Địa bàn phụ trách'){
 function ruleField(key,label,max,placeholder=''){
  return '<label>'+label+'<input name="'+key+'" type="number" min="0" max="'+max+'" step="'+(max===100?'0.01':'1')+'" value="'+esc(rules[key])+'" placeholder="'+placeholder+'"></label>';
 }
+function packageFields(id,item,index){
+  const reward=(key,legacy)=>Object.hasOwn(item,key)?item[key]:id==='p10'?rules[legacy]:null;
+  return '<fieldset data-package-id="'+id+'"><legend>Gói '+index+'</legend>'+
+    '<label>Số xã/phường<input type="number" min="1" max="'+wards.length+'" name="'+id+'-wards" required value="'+esc(item.wards)+'"></label>'+
+    '<label>Giá gói (đ)<input type="number" min="1" max="1000000000" name="'+id+'-price" required value="'+esc(item.price)+'"></label>'+
+    '<label>Thưởng Tổng kho (đ)<input type="number" min="0" max="1000000000" name="'+id+'-warehouse" placeholder="Chưa cài" value="'+esc(reward('warehouse','warehouse'))+'"></label>'+
+    '<label>Thưởng người giới thiệu (đ)<input type="number" min="0" max="1000000000" name="'+id+'-referral" placeholder="Chưa cài" value="'+esc(reward('referral','director'))+'"></label>'+
+    '<label>Thưởng GĐ cộng đồng theo tuyến (đ)<input type="number" min="0" max="1000000000" name="'+id+'-community" placeholder="Chưa cài" value="'+esc(reward('community','community'))+'"></label>'+
+    (!Object.hasOwn(packages,id)?'<button type="button" class="secondary" data-workflow="discard-package">Bỏ gói mới</button>':'')+'</fieldset>';
+}
 function rulesScreen(){
  return heading('Cấu hình thưởng và xã/phường','Cài số xã/phường, giá gói và mức thưởng.')+
-  '<form class="card" id="rules-form"><h2>Gói xã/phường</h2><div class="package-grid">'+Object.entries(packages).map(([id,item],index)=>
-  '<fieldset><legend>Gói '+(index+1)+'</legend><label>Số xã/phường<input type="number" min="1" max="'+wards.length+'" name="'+id+'-wards" required value="'+item.wards+'"></label>'+
-  '<label>Giá gói (đ)<input type="number" min="1" max="1000000000" name="'+id+'-price" required value="'+item.price+'"></label>'+
-  '<label>Thưởng Tổng kho (đ)<input type="number" min="0" max="1000000000" name="'+id+'-warehouse" placeholder="Chưa cài" value="'+esc(Object.hasOwn(item,'warehouse')?item.warehouse:id==='p10'?rules.warehouse:null)+'"></label>'+
-  '<label>Thưởng người giới thiệu (đ)<input type="number" min="0" max="1000000000" name="'+id+'-referral" placeholder="Chưa cài" value="'+esc(Object.hasOwn(item,'referral')?item.referral:id==='p10'?rules.director:null)+'"></label>'+
-  '<label>Thưởng GĐ cộng đồng theo tuyến (đ)<input type="number" min="0" max="1000000000" name="'+id+'-community" placeholder="Chưa cài" value="'+esc(Object.hasOwn(item,'community')?item.community:id==='p10'?rules.community:null)+'"></label></fieldset>').join('')+'</div>'+
+  '<form class="card" id="rules-form"><div class="cardhead"><h2>Gói xã/phường</h2><button type="button" class="secondary" data-workflow="add-package">+ Thêm gói</button></div><div class="package-grid">'+
+  Object.entries(packages).map(([id,item],index)=>packageFields(id,item,index+1)).join('')+'</div>'+
   '<div class="line"></div><h2>Hoa hồng theo vai trò</h2><div class="fields">'+ruleField('managerRate','Quản lý mã hàng (%)',100)+ruleField('workerRate','Phụ trách mã hàng (%)',100)+
   '<label>GĐPTKH (%)<input name="directorRate" type="number" min="0" max="100" step="0.01" required value="'+(rules.directorRate??1)+'"></label>'+
   '<label>Phạm vi hoa hồng GĐPTKH<select name="scope">'+options({sku:'SKU và địa bàn được giao',tree:'Doanh số đủ điều kiện trong cây NPP'},rules.scope||'sku')+'</select></label></div>'+
@@ -799,7 +805,7 @@ main.addEventListener('submit',event=>{
    message='Đã lưu hồ sơ · '+record.status+'.';
    render();
  }else if(form.getAttribute('id')==='rules-form'){
-   savePackages(data);
+   savePackages(data,form);
  }else if(form.getAttribute('id')==='simulate-form'){
    updateSimulation(data,event.submitter?.value==='credit');
  }else if(form.getAttribute('id')==='nomination'){

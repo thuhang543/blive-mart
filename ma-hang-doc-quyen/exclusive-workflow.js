@@ -2,6 +2,7 @@ const workflowStatus = {'Chờ duyệt':'warn','Đã duyệt':'good','Từ chố
 const walletTypes = {commission:'Hoa hồng',bonus:'Thưởng đơn đầu'};
 const walletKey = 'blive-wallet-v1';
 const walletFilters = {};
+let showWalletFilters = false;
 const nominationFilters = {};
 let wallet;
 
@@ -24,15 +25,24 @@ function initializeExclusiveWorkflow(){
   ]);
   wallet=read(walletKey,{entries,orders:examples.map(order=>order.id),seen:[]});
 }
-function savePackages(data){
+function addPackage(button){
+  const grid=button.form.querySelector('.package-grid');
+  const ids=new Set([...grid.children].map(field=>field.dataset.packageId));
+  let suffix=1;
+  while(ids.has('extra-'+suffix))suffix++;
+  grid.insertAdjacentHTML('beforeend',packageFields('extra-'+suffix,{},grid.childElementCount+1));
+  grid.lastElementChild.querySelector('input').focus();
+}
+function savePackages(data,form){
   const values=Object.fromEntries(data);
   const amount=key=>values[key]===''?null:Number(values[key]);
-  const next=Object.fromEntries(Object.keys(packages).map(id=>[id,{
+  const ids=[...form.querySelectorAll('[data-package-id]')].map(field=>field.dataset.packageId);
+  const next=Object.fromEntries(ids.map(id=>[id,{
     wards:amount(id+'-wards'),price:amount(id+'-price'),warehouse:amount(id+'-warehouse'),
     referral:amount(id+'-referral'),community:amount(id+'-community')
   }]));
-  if(new Set(Object.values(next).map(item=>item.wards)).size!==Object.keys(next).length){
-    notice('Số xã/phường của các gói phải khác nhau.',true);
+  if(new Set(Object.values(next).map(item=>item.wards)).size!==ids.length){
+    notice('Đã có gói trùng số xã/phường. Vui lòng nhập số khác.',true);
     return;
   }
   const nextRules={...rules,managerRate:amount('managerRate'),workerRate:amount('workerRate'),directorRate:amount('directorRate'),scope:values.scope};
@@ -46,7 +56,8 @@ function savePackages(data){
   }catch {notice('Chưa lưu được cấu hình trong trình duyệt.',true);return;}
   packages=next;
   rules=nextRules;
-  notice('Đã lưu cấu hình gói xã/phường và hoa hồng.');
+  message='Đã lưu cấu hình gói xã/phường và hoa hồng.';
+  render();
 }
 function nominationList(admin){
   return '<div class="card workflow-list"><h2>Danh sách đề cử</h2><form id="nomination-filter" class="workflow-filters">'+
@@ -158,9 +169,15 @@ function visibleWalletEntries(){
   const account=activeWalletAccount();
   return wallet.entries.filter(item=>item.role===role&&item.account===account).sort((a,b)=>b.at-a.at);
 }
+function walletTitle(item){
+  return item.rate===null?'Thưởng đơn đầu · Mã hàng độc quyền':'Hoa hồng mã hàng độc quyền '+item.rate+'%';
+}
+function walletWard(item){
+  return wardName(item.province??record.province,item.ward);
+}
 function walletForm(){
   const f=walletFilters;
-  return '<form class="workflow-filters" id="wallet-filter"><label>Tìm đơn hoặc mã hàng<input name="query" type="search" value="'+esc(f.query)+'" placeholder="Số đơn, mã hoặc tên sản phẩm"></label>'+
+  return '<form class="workflow-filters" id="wallet-filter"'+(showWalletFilters?'':' hidden')+'><label>Tìm đơn hoặc mã hàng<input name="query" type="search" value="'+esc(f.query)+'" placeholder="Số đơn, mã hoặc tên sản phẩm"></label>'+
     '<label>Mã hàng<select name="sku">'+options({'':'Tất cả mã hàng',...productOptions()},f.sku??'')+'</select></label>'+
     '<label>Tỉnh/thành<select name="province">'+provinceOptions(f.province??'',provinces,'Tất cả tỉnh/thành')+'</select></label>'+
     '<label>Xã/phường<select name="ward"'+(f.province?'':' disabled')+'>'+regionWardOptions(f.province,f.ward??'',wardIds,'Tất cả xã/phường')+'</select></label>'+
@@ -178,13 +195,17 @@ function earnings(){
     '<div class="metrics">'+metric('Đã cộng vào ví',cash(entries.reduce((total,item)=>total+item.amount,0)),roles[role])+
     metric('Số giao dịch',entries.length,'Khoản đã ghi nhận')+
     metric('Tỷ lệ hoa hồng',rates[role]===undefined?'—':rates[role]+'%',esc(activeWalletAccount()))+'</div>'+
-    '<div class="card workflow-list"><h2>Giao dịch trong ví</h2>'+walletForm()+
-    '<div class="scroll"><table><thead><tr><th>Ngày ghi nhận</th><th>Đơn hàng</th><th>Mã hàng · Địa bàn</th><th>Khoản nhận</th><th></th></tr></thead><tbody>'+
-    entries.map(item=>'<tr data-wallet-row data-key="'+esc(item.key)+'"><td>'+displayTime(item.at)+'</td><td>'+esc(item.id)+'</td>'+
-      '<td><strong>'+esc(item.sku)+'</strong><small>'+esc(wardName(record.province,item.ward))+'</small></td>'+
-      '<td><strong class="credit-amount">+'+cash(item.amount)+'</strong><small>'+walletTypes[item.type]+'</small></td>'+
-      '<td><button class="secondary" data-workflow="detail" data-key="'+esc(item.key)+'">Xem đơn hàng</button></td></tr>').join('')+
-    '</tbody></table></div><p class="muted small workflow-empty" id="wallet-empty" hidden>Không có giao dịch phù hợp.</p></div>'+walletDialog();
+    '<section class="card wallet-history"><div class="wallet-history-head"><h2>Lịch sử giao dịch gần đây</h2>'+
+    '<button type="button" class="wallet-link" data-workflow="toggle-wallet" aria-expanded="'+showWalletFilters+'" aria-controls="wallet-filter">Bộ lọc &amp; Xem tất cả</button></div>'+
+    walletForm()+'<ul class="wallet-transactions">'+entries.map(item=>
+      '<li data-wallet-row data-key="'+esc(item.key)+'"><span class="wallet-credit-icon" aria-hidden="true">↑</span><div class="wallet-transaction-info">'+
+      '<strong>'+esc(walletTitle(item))+'</strong><p>Đơn '+esc(item.id)+' · Mã hàng '+esc(item.sku)+'</p>'+
+      '<p class="wallet-location">Xã/phường: '+esc(walletWard(item))+'</p><time datetime="'+new Date(item.at).toISOString()+'">'+displayTime(item.at)+'</time>'+
+      '<div class="wallet-row-actions">'+(item.type==='commission'?'<span class="wallet-pill">Xã/phường hưởng hoa hồng: '+esc(walletWard(item))+'</span>':'')+
+      '<button type="button" class="wallet-link wallet-pill" data-workflow="detail" data-key="'+esc(item.key)+'">ⓘ Chi tiết cộng ví</button>'+
+      '<button type="button" class="wallet-link" data-workflow="order" data-key="'+esc(item.key)+'">Xem đơn</button></div></div>'+
+      '<strong class="credit-amount">+'+cash(item.amount)+'</strong></li>').join('')+'</ul>'+
+    '<p class="muted small workflow-empty" id="wallet-empty" hidden>Không có giao dịch phù hợp.</p></section>'+walletDialog();
 }
 function filterWallet(){
   const form=document.querySelector('#wallet-filter');
@@ -195,9 +216,9 @@ function filterWallet(){
   let count=0;
   main.querySelectorAll('[data-wallet-row]').forEach(row=>{
     const item=entries.get(row.dataset.key), date=dayKey(item.at);
-    row.hidden=!(matches([item.id,item.sku,products[item.sku],wardName(record.province,item.ward)].join(' '),f.query)&&
+    row.hidden=showWalletFilters?!(matches([item.id,item.sku,products[item.sku],walletWard(item)].join(' '),f.query)&&
       (!f.sku||item.sku===f.sku)&&(!f.province||(item.province??'A')===f.province)&&(!f.ward||String(item.ward)===f.ward)&&(!f.type||item.type===f.type)&&
-      (!f.from||date>=f.from)&&(!f.to||date<=f.to));
+      (!f.from||date>=f.from)&&(!f.to||date<=f.to)):count>=5;
     if(!row.hidden)count++;
   });
   document.querySelector('#wallet-empty').hidden=count>0;
@@ -207,13 +228,13 @@ function notifications(){
   const unread=entries.filter(item=>!wallet.seen.includes(item.key)).length;
   return heading('Thông báo','Các khoản thưởng và hoa hồng đã cộng vào ví.',rolePicker())+
     '<div class="card"><div class="cardhead"><h2>Thông báo ví hoa hồng</h2>'+tag(unread+' chưa đọc')+'</div>'+
-    (entries.length?entries.map(item=>'<div class="notification-row"><div><strong>'+walletTypes[item.type]+' · '+esc(item.id)+'</strong>'+
-      '<p>'+esc(products[item.sku])+' · '+esc(wardName(record.province,item.ward))+'</p>'+
+    (entries.length?entries.map(item=>'<div class="notification-row"><div><strong>'+esc(walletTitle(item))+' · Đơn '+esc(item.id)+'</strong>'+
+      '<p>'+esc(item.sku)+' · '+esc(products[item.sku])+' · '+esc(walletWard(item))+'</p>'+
       '<small>'+displayTime(item.at)+'</small></div><div class="notification-action"><strong class="credit-amount">+'+cash(item.amount)+'</strong>'+
       (!wallet.seen.includes(item.key)?tag('Mới','good'):'')+'<button class="secondary" data-workflow="detail" data-key="'+esc(item.key)+'">Xem chi tiết</button></div></div>').join(''):
       '<p class="muted">Chưa có thông báo hoa hồng.</p>')+'</div>'+walletDialog();
 }
-function openWalletDetail(key){
+function openWalletDetail(key,orderView=false){
   const item=visibleWalletEntries().find(entry=>entry.key===key);
   if(!item)return;
   if(!wallet.seen.includes(key)){
@@ -223,11 +244,11 @@ function openWalletDetail(key){
   }
   const subtotal=item.quantity*item.price;
   const note=item.rate===null?'Thưởng cố định của đơn đầu.':
-    'Đơn có mã '+item.sku+' giao đến '+wardName(record.province,item.ward)+', được ghi nhận cho vai trò '+roles[item.role]+'.';
+    'Đơn có mã '+item.sku+' giao đến '+walletWard(item)+', được ghi nhận cho vai trò '+roles[item.role]+'.';
   const dialog=document.querySelector('#workflow-dialog');
-  dialog.innerHTML='<h2 id="workflow-title">Chi tiết đơn '+esc(item.id)+'</h2><p class="muted">'+displayTime(item.at)+' · Đã cộng ví</p>'+
-    '<p>'+esc(note)+'</p><dl class="wallet-detail-grid"><dt>Sản phẩm</dt><dd>'+esc(products[item.sku])+'</dd><dt>Mã hàng</dt><dd>'+esc(item.sku)+'</dd>'+
-    '<dt>Địa bàn giao hàng</dt><dd>'+esc(wardName(record.province,item.ward))+'</dd><dt>Số lượng</dt><dd>'+item.quantity+'</dd>'+
+  dialog.innerHTML='<h2 id="workflow-title">'+(orderView?'Chi tiết đơn '+esc(item.id):'Chi tiết cộng ví')+'</h2><p class="muted">'+displayTime(item.at)+' · Đã cộng ví</p>'+
+    '<p>'+esc(note)+'</p><dl class="wallet-detail-grid"><dt>Mã đơn</dt><dd>'+esc(item.id)+'</dd><dt>Sản phẩm</dt><dd>'+esc(products[item.sku])+'</dd><dt>Mã hàng</dt><dd>'+esc(item.sku)+'</dd>'+
+    '<dt>Địa bàn giao hàng</dt><dd>'+esc(walletWard(item))+'</dd><dt>Số lượng</dt><dd>'+item.quantity+'</dd>'+
     '<dt>Giá niêm yết mỗi sản phẩm</dt><dd>'+cash(item.price)+'</dd><dt>Giá trị dòng hàng</dt><dd>'+cash(subtotal)+'</dd>'+
     (item.rate===null?'':'<dt>Tỷ lệ hoa hồng</dt><dd>'+item.rate+'%</dd>')+'</dl>'+
     '<p class="wallet-formula">'+(item.rate===null?'Thưởng cố định':item.quantity+' × '+cash(item.price)+' × '+item.rate+'%')+
@@ -307,7 +328,23 @@ function updateSimulation(data,credit){
 }
 function handleWorkflowAction(button){
   const action=button.dataset.workflow;
-  if(action==='detail'){openWalletDetail(button.dataset.key);return;}
+  if(action==='add-package'){addPackage(button);return;}
+  if(action==='discard-package'){
+    const field=button.closest('fieldset');
+    const grid=field.parentElement;
+    field.remove();
+    [...grid.children].forEach((item,index)=>{item.querySelector('legend').textContent='Gói '+(index+1);});
+    main.querySelector('[data-workflow="add-package"]').focus();
+    return;
+  }
+  if(action==='toggle-wallet'){
+    showWalletFilters=!showWalletFilters;
+    button.setAttribute('aria-expanded',showWalletFilters);
+    document.querySelector('#wallet-filter').hidden=!showWalletFilters;
+    filterWallet();
+    return;
+  }
+  if(action==='detail'||action==='order'){openWalletDetail(button.dataset.key,action==='order');return;}
   if(action==='close'){document.querySelector('#workflow-dialog').close();return;}
   if(action==='clear-wallet'){for(const key of Object.keys(walletFilters))delete walletFilters[key];render();return;}
   if(action==='clear-nominations'){for(const key of Object.keys(nominationFilters))delete nominationFilters[key];render();return;}
