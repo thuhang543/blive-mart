@@ -85,7 +85,7 @@ record.status=record.status===legacyApproved?'Đã duyệt':record.status;
 if(record.status!=='Nháp'&&!record.packageSnapshot){
   record.packageSnapshot={...basePackages.p10,warehouse:rules.warehouse,referral:rules.director,community:rules.community};
 }
-let routing = read('blive-routing-v1',{});
+const routing = read('blive-routing-v1',{});
 const warehouses = {'TK-01':'Tổng kho Hà Nội 01','TK-02':'Tổng kho Hà Nội 02','TK-03':'Tổng kho Hà Nội 03'};
 let draft = structuredClone(record);
 let mode=location.hash==='#nguoi-dung'?'user':'admin';
@@ -150,7 +150,6 @@ function save(){
   try {
     saveAllocations(record,otherAssignments,allocationHistory);
     localStorage.setItem('blive-rules-v1',JSON.stringify(rules));
-    localStorage.setItem('blive-routing-v1',JSON.stringify(routing));
     return true;
   }catch {return false;}
 }
@@ -216,9 +215,9 @@ function render(){
   updateHeader();
   const isAdmin=mode==='admin';
   nav.innerHTML=isAdmin?adminMenu():customerMenu();
-  const entries=isAdmin?[['assign','Hồ sơ địa bàn'],['routes','Phân tuyến Tổng kho'],['rules','Cấu hình thưởng và xã/phường'],['review','Duyệt đề cử'],['simulate','Mô phỏng đơn']]:
+  const entries=isAdmin?[['assign','Hồ sơ địa bàn'],['rules','Cấu hình thưởng và xã/phường'],['review','Duyệt đề cử'],['simulate','Mô phỏng đơn']]:
     [['overview','Mã hàng của tôi'],['nominations','Đề cử người phụ trách'],['earnings','Ví hoa hồng'],['notifications','Thông báo']];
-  const screens={assign, routes, rules:rulesScreen, simulate, overview, earnings, notifications, nominations, review:reviewNominations};
+  const screens={assign, rules:rulesScreen, simulate, overview, earnings, notifications, nominations, review:reviewNominations};
   main.innerHTML=screens[page]();
   const tabs='<nav class="screen-tabs" aria-label="Mục mã hàng độc quyền">'+entries.map(([id,title])=>
     '<button data-page="'+id+'"'+(page===id?' aria-current="page"':'')+'>'+title+'</button>').join('')+'</nav>';
@@ -229,7 +228,6 @@ function render(){
   filterArea();
   filterWallet();
   filterNominations();
-  if(page==='routes')syncLookup();
   if(page==='simulate')document.querySelector('#sim-result').innerHTML=simulationResult();
 }
 function go(next){page=next;message='';issue=false;render();}
@@ -438,7 +436,7 @@ function assign(){
     '<label>Tỉnh/thành<select name="province" required>'+provinceOptions(r.province)+'</select></label>'+
     '<label>Xã/phường nhận hàng<select name="ward"'+(r.province?'':' disabled')+(occupiedAddress?' aria-invalid="true"':'')+'>'+regionWardOptions(r.province,r.ward)+'</select></label>'+
     '<label class="wide">Địa chỉ cụ thể<input name="address" value="'+esc(r.address)+'" placeholder="Số nhà, đường, thôn…" maxlength="180" required></label></div>'+
-    (found?'<p class="callout">Khớp phân tuyến: <strong>'+found.name+' · '+found.id+'</strong></p>':'<p class="callout alert">'+(r.ward<0?'Chọn xã/phường để tra Tổng kho.':'Địa chỉ này chưa có Tổng kho. Khoản thưởng Tổng kho chờ xử lý.')+'</p>')+
+    (found?'<p class="callout">Tổng kho nhận hàng: <strong>'+found.name+' · '+found.id+'</strong></p>':'<p class="callout alert">'+(r.ward<0?'Chọn xã/phường để tra Tổng kho.':'Địa chỉ này chưa có Tổng kho. Khoản thưởng Tổng kho chờ xử lý.')+'</p>')+
     addressFeedback+
     '<div class="actions"><button type="button" class="secondary" data-check-draft>Kiểm tra trùng</button><button class="secondary" name="intent" value="draft">Lưu hồ sơ</button><button class="primary" name="intent" value="review">'+(r.status==='Chờ duyệt'?'Duyệt hồ sơ':r.status==='Đã duyệt'?'Lưu thay đổi':'Gửi duyệt')+'</button></div>'+statusBox()+'</form></div>'+
     '<div><div class="card"><div class="cardhead"><h2>Địa bàn độc quyền</h2>'+tag(r.assigned.length+' / '+wardLimit(r))+'</div><p class="muted small">'+(r.province?esc(provinces[r.province]):'Chọn tỉnh/thành ở mục Địa chỉ nhận hàng trước.')+'</p>'+
@@ -569,12 +567,6 @@ function userTerritories(r,ids,title='Địa bàn phụ trách'){
         tag(item?(item.approved?'Đã duyệt':'Chờ duyệt'):'Còn trống',item?.approved?'good':'quiet')+'</div>';
     }).join('')+'</div><p class="muted small" data-filter-empty hidden>Không tìm thấy địa bàn phù hợp.</p></div>';
 }
-function routes(){
- return heading('Phân tuyến Tổng kho','Tra Tổng kho theo tỉnh/thành và xã/phường nhận hàng.')+
-  '<div class="grid"><div class="card"><h2>Địa bàn và Tổng kho</h2><div class="scroll"><table><thead><tr><th>Tỉnh/thành</th><th>Xã/phường</th><th>Tổng kho</th></tr></thead><tbody>'+
-  Object.entries(provinces).map(([id,name])=>wards.map((ward,i)=>{const result=route(id,i);return '<tr><td>'+name+'</td><td>'+wardName(id,i)+'</td><td>'+(result?result.name+' · '+result.id:tag('Chưa có','warn'))+'</td></tr>';}).join('')).join('')+
-  '</tbody></table></div></div><form class="card" id="routing-form"><h2>Gán Tổng kho theo địa chỉ</h2><div class="fields"><label>Tỉnh/thành<select id="lookup-province" required>'+provinceOptions('')+'</select></label><label>Xã/phường<select id="lookup-ward" disabled required>'+regionWardOptions('')+'</select></label><label class="wide">Tổng kho<select id="route-target"><option value="">Chưa phân tuyến</option>'+options(warehouses,'')+'</select></label></div><p id="lookup-result" class="callout" role="status"></p><div class="actions"><button class="primary">Lưu phân tuyến</button></div>'+statusBox()+'</form></div>';
-}
 function ruleField(key,label,max,placeholder=''){
  return '<label>'+label+'<input name="'+key+'" type="number" min="0" max="'+max+'" step="'+(max===100?'0.01':'1')+'" value="'+esc(rules[key])+'" placeholder="'+placeholder+'"></label>';
 }
@@ -605,7 +597,7 @@ function overview(){
   const assignedWorker=Object.entries(r.assignees).find(([ward,item])=>r.assigned.includes(Number(ward))&&item.approved);
   const info={
     worker:['Địa bàn của tôi',assignedWorker?wardName(r.province,assignedWorker[0])+' · '+assignedWorker[1].id:'Chưa có vị trí được duyệt','Hoa hồng trên mã hàng giao đến xã/phường đã được duyệt.'],
-    warehouse:['Phân tuyến nhận hàng',found?found.name:'Chưa có Tổng kho','Theo dõi thưởng đơn đầu và các đơn từ lần thứ hai.'],
+    warehouse:['Tổng kho nhận hàng',found?found.name:'Chưa có Tổng kho','Theo dõi thưởng đơn đầu và các đơn từ lần thứ hai.'],
     director:['Người quản lý trực tiếp phát triển',people.manager[r.manager],r.manager+' · '+count+' NPP đã duyệt'],
     community:['Người giới thiệu và tuyến trên',referralName(r),[r.referrerId,referredCommunity(r)].filter(Boolean).join(' · ')]
   }[role];
@@ -616,18 +608,6 @@ function overview(){
  metric('Địa bàn',isWorker?(count?'01':'00'):isManager?String(r.assigned.length):'Theo tuyến',provinces[r.province])+
  metric('Quyền lợi',isManager?rules.managerRate+'%':isWorker?rules.workerRate+'%':role==='community'&&rules.community===null?'Chờ duyệt':'Theo đơn',isManager||isWorker?'Trên doanh số đủ điều kiện':'Xem chi tiết quyền lợi')+'</div>'+
  '<div class="grid usergrid">'+cards+'</div>';
-}
-function syncLookup(){
- const province=document.querySelector('#lookup-province');
- if(!province)return;
- const ward=document.querySelector('#lookup-ward').value;
- const result=route(province.value,ward);
- const target=document.querySelector('#lookup-result');
- target.classList.toggle('alert',!result);
- document.querySelector('#route-target').value=result?.id??'';
- refreshSelectSearch(document.querySelector('#route-target'));
- target.textContent=!province.value?'Chọn tỉnh/thành trước.':!ward?'Chọn xã/phường để tra Tổng kho.':
-   result?result.name+' · '+result.id:'Chưa có Tổng kho tại xã/phường này.';
 }
 function chooseMode(next){
   mode=next;
@@ -712,10 +692,6 @@ main.addEventListener('change',event=>{
    selectSearches.get(main.querySelector('#role-picker'))?.trigger.focus({preventScroll:true});
    return;
  }
- if(el.id==='lookup-province'){
-   setRegionWard(document.querySelector('#lookup-ward'),el.value);
- }
- if(el.id.startsWith('lookup-')){syncLookup();return;}
  if(page!=='assign')return;
  if(el.dataset.ward!==undefined){
   const id=Number(el.dataset.ward);
@@ -824,17 +800,6 @@ main.addEventListener('submit',event=>{
    render();
  }else if(form.getAttribute('id')==='rules-form'){
    savePackages(data);
- }else if(form.getAttribute('id')==='routing-form'){
-   const province=document.querySelector('#lookup-province').value, ward=document.querySelector('#lookup-ward').value;
-   if(!province||ward===''){notice('Chọn tỉnh/thành rồi chọn xã/phường.',true);return;}
-   routing[province+'-'+ward]=document.querySelector('#route-target').value;
-   message=save()?'Đã lưu phân tuyến Tổng kho.':'Đã cập nhật trong phiên này. Trình duyệt không lưu được.';
-   render();
-   const provinceSelect=document.querySelector('#lookup-province');
-   provinceSelect.value=province;
-   refreshSelectSearch(provinceSelect);
-   setRegionWard(document.querySelector('#lookup-ward'),province,wardIds,ward);
-   syncLookup();
  }else if(form.getAttribute('id')==='simulate-form'){
    updateSimulation(data,event.submitter?.value==='credit');
  }else if(form.getAttribute('id')==='nomination'){

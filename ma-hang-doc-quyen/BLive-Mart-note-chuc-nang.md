@@ -1,9 +1,9 @@
 # BLive Mart — Mã hàng độc quyền
 ## 1. Hồ sơ địa bàn trong Admin
-- Một hồ sơ gồm một SKU, người quản lý, người giới thiệu, gói xã/phường và địa chỉ nhận hàng. Chọn tỉnh/thành trước rồi chọn xã/phường, áp dụng cho hồ sơ, phân tuyến Tổng kho, đề cử NPP, mô phỏng đơn và bộ lọc ví. Khi đổi tỉnh/thành, xóa xã/phường đã chọn và chỉ hiện xã/phường thuộc tỉnh/thành đó. Các ô chọn và lọc mã hàng dùng dropdown có ô tìm bên trong, tìm theo SKU hoặc tên sản phẩm.
+- Một hồ sơ gồm một SKU, người quản lý, người giới thiệu, gói xã/phường và địa chỉ nhận hàng. Chọn tỉnh/thành trước rồi chọn xã/phường, áp dụng cho hồ sơ, đề cử NPP, mô phỏng đơn và bộ lọc ví. Khi đổi tỉnh/thành, xóa xã/phường đã chọn và chỉ hiện xã/phường thuộc tỉnh/thành đó. Các ô chọn và lọc mã hàng dùng dropdown có ô tìm bên trong, tìm theo SKU hoặc tên sản phẩm.
 - Đổi trường GĐPTKH trực tiếp thành Người giới thiệu. Chọn vai trò GĐPTKH hoặc GĐ cộng đồng rồi chọn tài khoản. Nếu chọn GĐPTKH, hiển thị GĐ cộng đồng theo tuyến. Nếu chọn GĐ cộng đồng, kết thúc tại tài khoản đã chọn.
 - Gói mặc định gồm 1 xã/phường giá 5.000.000đ, 5 xã/phường giá 15.000.000đ và 10 xã/phường giá 30.000.000đ. Admin chỉnh số xã/phường và giá ở Cấu hình thưởng và xã/phường. Hồ sơ đã duyệt vẫn đổi được gói. Khi chọn gói nhỏ hơn, hệ thống giảm các địa bàn còn trống trước. Địa bàn đã có người phụ trách hoặc đề cử cần Admin thu hồi nếu vượt giới hạn gói. Lưu gói mới khi đã chọn đủ số xã/phường. Khoản hoa hồng đã ghi vẫn giữ theo từng đơn.
-- Giới hạn chọn, điều kiện đủ địa bàn khi duyệt, tiến độ phân công và điều kiện mở đăng ký mã mới đều lấy số xã/phường từ gói. Địa chỉ nhận phải thuộc phạm vi được chọn. Lấy Tổng kho từ phân tuyến địa chỉ nhận.
+- Giới hạn chọn, điều kiện đủ địa bàn khi duyệt, tiến độ phân công và điều kiện mở đăng ký mã mới đều lấy số xã/phường từ gói. Địa chỉ nhận phải thuộc phạm vi được chọn. Khi chọn xã/phường nhận hàng, tra Tổng kho từ dữ liệu phân tuyến có sẵn và hiển thị trên hồ sơ. Thưởng Tổng kho của đơn đầu lấy theo địa chỉ nhận hàng trên đơn.
 - Trạng thái hồ sơ gồm Nháp, Chờ duyệt và Đã duyệt. Mỗi cặp SKU và xã/phường chỉ thuộc một hồ sơ đang được áp dụng. Cho đổi người phụ trách hoặc thu hồi địa bàn có xác nhận. Giữ lịch sử thay đổi và người hưởng của các khoản đã ghi nhận.
 - Bộ lọc hồ sơ gồm ID, số điện thoại, SKU, tỉnh/thành và xã/phường. Khi gán, từ chối trùng SKU và xã/phường.
 
