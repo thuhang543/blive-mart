@@ -33,6 +33,7 @@
 <aside id="side-menu"><nav id="nav" aria-label="Điều hướng chính"></nav><a class="note" href="./BLive-Mart-note-chuc-nang.md" download>Tải note chức năng</a></aside>
 <main id="main"></main>
 </div>
+<script src="./exclusive-workflow.js"></script>
 <script>
 const main = document.querySelector('#main');
 const nav = document.querySelector('#nav');
@@ -61,6 +62,8 @@ const roles = {manager:'Quản lý mã hàng',worker:'Phụ trách xã/phường
 const people = {manager:{'QL-001':'Nguyễn Minh An','QL-002':'Phạm Gia Linh'},director:{'GĐ-101':'Trần Hoàng Nam','GĐ-102':'Lê Minh Hà'},community:{'CĐ-011':'Lê Ngọc Mai','CĐ-012':'Vũ An Nhiên'}};
 const blankAssignees = ()=>({'0':{id:'NPP-101',approved:true,amount:3000000},'1':{id:'NPP-102',approved:true,amount:2000000}});
 const initial = {sku:'TDV-SUA-TAM',manager:'QL-001',director:'GĐ-101',community:'CĐ-011',province:'A',address:'',ward:0,assigned:[0,1,2,3,4,5,6,7,8,9],status:'Nháp',assignees:blankAssignees(),requests:[]};
+const legacyApproved='Hiệu lực';
+const basePackages={p1:{wards:1,price:5000000},p5:{wards:5,price:15000000},p10:{wards:10,price:30000000}};
 const defaultRules = {warehouse:3000000,director:3000000,community:null,managerRate:2,workerRate:3,scope:''};
 function read(key,fallback){
   try {const saved=localStorage.getItem(key); return saved?JSON.parse(saved):fallback;}
@@ -71,7 +74,17 @@ const savedAllocations = read(allocationStore,{});
 const storedRecord = savedAllocations.record ?? read('blive-record-v1',initial);
 const recordInHanoi = storedRecord.province==='A' ? storedRecord : initial;
 let record = {...recordInHanoi, address:recordInHanoi.address==='12 Đường Mẫu'?'':recordInHanoi.address};
-let rules = read('blive-rules-v1',defaultRules);
+let rules = {...defaultRules,...read('blive-rules-v1',{})};
+let packages = read('blive-packages-v2',basePackages);
+record.packageId=record.packageId??'p10';
+record.referrerRole=record.referrerRole??'director';
+record.referrerId=record.referrerId??record.director;
+record.nominations=record.nominations??Object.entries(record.assignees).filter(([,item])=>!item.approved)
+  .map(([ward,item])=>({...item,ward:Number(ward),sku:record.sku,key:'old-'+ward,submittedAt:0,status:'Chờ duyệt'}));
+record.status=record.status===legacyApproved?'Đã duyệt':record.status;
+if(record.status!=='Nháp'&&!record.packageSnapshot){
+  record.packageSnapshot={...basePackages.p10,warehouse:rules.warehouse,referral:rules.director,community:rules.community};
+}
 let routing = read('blive-routing-v1',{});
 const warehouses = {'TK-01':'Tổng kho Hà Nội 01','TK-02':'Tổng kho Hà Nội 02','TK-03':'Tổng kho Hà Nội 03'};
 let draft = structuredClone(record);
@@ -79,11 +92,12 @@ let mode=location.hash==='#nguoi-dung'?'user':'admin';
 let page=mode==='user'?'overview':'assign';
 let role='manager', message='', issue=false, clientGroup=true;
 let otherAssignments = savedAllocations.otherAssignments ?? [
-  {sku:'TDV-SUA-TAM',province:'A',ward:11,owner:'QL-009',status:'Hiệu lực',assignee:{id:'NPP-109',approved:true}}
+  {sku:'TDV-SUA-TAM',province:'A',ward:11,owner:'QL-009',status:'Đã duyệt',assignee:{id:'NPP-109',approved:true}}
 ];
+otherAssignments=otherAssignments.map(item=>({...item,status:item.status===legacyApproved?'Đã duyệt':item.status}));
 let allocationHistory = savedAllocations.history ?? [];
 function areaConflict(r, ward){
-  return otherAssignments.find(item=>item.status==='Hiệu lực'&&item.sku===r.sku&&item.province===r.province&&item.ward===ward);
+  return otherAssignments.find(item=>item.status==='Đã duyệt'&&item.sku===r.sku&&item.province===r.province&&item.ward===ward);
 }
 function saveAllocations(nextRecord, nextOthers, nextHistory){
   localStorage.setItem(allocationStore,JSON.stringify({record:nextRecord,otherAssignments:nextOthers,history:nextHistory}));
@@ -96,16 +110,38 @@ function duplicateMessage(duplicate){
   const [ward,item]=duplicate;
   return item.id+' '+(item.approved?'đang phụ trách ':'đã được đề cử tại ')+wardName(record.province,ward)+'. Chọn ID tài khoản khác.';
 }
-const simulation = {type:'first',ward:0,sku:'TDV-SUA-TAM',base:50000000,eligible:true,tree:true};
+const simulation = {type:'later',id:'DH-26001',province:'',ward:'',sku:'TDV-SUA-TAM',price:235000,quantity:2,eligible:true,tree:true};
 const esc = value => String(value ?? '').replace(/[&<>"']/g,ch=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[ch]));
 const cash = value => new Intl.NumberFormat('vi-VN').format(value)+' đ';
 const selected = (a,b)=>String(a)===String(b)?' selected':'';
 const options = (items,value)=>Object.entries(items).map(([id,label])=>'<option value="'+esc(id)+'"'+selected(id,value)+'>'+esc(label)+'</option>').join('');
 const wardOptions = (ids,value,province=record.province)=>options(Object.fromEntries(ids.map(id=>[id,wardName(province,id)])),value);
+const productOptions=(items=products)=>Object.fromEntries(Object.entries(items).map(([sku,name])=>[sku,sku+' · '+name]));
+function provinceOptions(value,items=provinces,placeholder='Chọn tỉnh/thành'){
+  return options({'':placeholder,...items},value);
+}
+function regionWardOptions(province,value='',ids=wardIds,placeholder='Chọn xã/phường'){
+  return '<option value="">'+(province?placeholder:'Chọn tỉnh/thành trước')+'</option>'+
+    (province&&Object.hasOwn(provinces,province)?wardOptions(ids,value,province):'');
+}
+function setRegionWard(ward,province,ids=wardIds,value='',placeholder){
+  ward.innerHTML=regionWardOptions(province,value,ids,placeholder);
+  ward.disabled=!province;
+  ward.value=province?value:'';
+  refreshSelectSearch(ward);
+}
 const tag = (label,style='')=>'<span class="badge '+style+'">'+esc(label)+'</span>';
 const countApproved = r => Object.entries(r.assignees).filter(([ward,item])=>r.assigned.includes(Number(ward))&&item.approved).length;
+const currentPackage=r=>r.packageSnapshot??packages[r.packageId]??packages.p10;
+const wardLimit=r=>currentPackage(r).wards;
+const packageOptions=r=>Object.fromEntries(Object.entries(packages).map(([id,item])=>{
+  const value=id===r.packageId?currentPackage(r):item;
+  return [id,value.wards+' xã/phường · '+cash(value.price)];
+}));
+const referredCommunity=r=>r.referrerRole==='director'?(r.referrerId==='GĐ-101'?'CĐ-011':'CĐ-012'):'';
+const referralName=r=>people[r.referrerRole]?.[r.referrerId]??r.referrerId;
 function route(province,ward){
-  if(ward<0) return null;
+  if(!Object.hasOwn(provinces,province)||ward===''||ward==null||!wardIds.includes(Number(ward))) return null;
   const fallback=ward<5?'TK-01':ward<8?'TK-02':'';
   const id=routing[province+'-'+ward]??fallback;
   return id?{id,name:warehouses[id]}:null;
@@ -159,7 +195,7 @@ function customerMenu(){
   menuRow('Cộng đồng','♧')+menuAction('Mã hàng độc quyền','▦','active','feature','aria-current="page"')+
   menuRow('Cấu hình','♙')+menuRow('Hồ sơ','','sub')+menuRow('Đổi mật khẩu','','sub')+
   menuRow('Đơn mua','▣')+menuRow('Điểm thưởng','◎')+menuRow('Lịch sử tích điểm','','sub')+
-  menuRow('Tài khoản cá nhân','▤')+menuRow('Tài khoản hoa hồng','▧')+menuRow('Tài khoản hoàn','↰')+
+  menuRow('Tài khoản cá nhân','▤')+menuAction('Ví hoa hồng','▧',page==='earnings'?'active':'','earnings')+menuAction('Thông báo','♧',page==='notifications'?'active':'','notifications')+menuRow('Tài khoản hoàn','↰')+
   menuRow('Mã giới thiệu','♧')+menuRow('Làm nhân viên gian hàng','♔')+'</div></div>'+
   '<div class="store-panel"><h2>Khám phá</h2>'+menuRow('Tin tức','▤')+menuRow('Mua hàng giá sốc','ϟ')+menuRow('Hướng dẫn sử dụng','▥')+'</div>'+
   '<div class="store-panel"><h2>Hỗ trợ &amp; pháp lý</h2>'+menuRow('Chat với CSKH Blive','♧')+menuRow('Thông tin hàng hóa, dịch vụ','▧')+'</div>';
@@ -180,9 +216,9 @@ function render(){
   updateHeader();
   const isAdmin=mode==='admin';
   nav.innerHTML=isAdmin?adminMenu():customerMenu();
-  const entries=isAdmin?[['assign','Hồ sơ địa bàn'],['routes','Phân tuyến Tổng kho'],['rules','Cấu hình thưởng'],['simulate','Mô phỏng đơn']]:
-    [['overview','Mã hàng của tôi'],['earnings','Quyền lợi của tôi']];
-  const screens={assign, routes, rules:rulesScreen, simulate, overview, earnings};
+  const entries=isAdmin?[['assign','Hồ sơ địa bàn'],['routes','Phân tuyến Tổng kho'],['rules','Cấu hình thưởng và xã/phường'],['review','Duyệt đề cử'],['simulate','Mô phỏng đơn']]:
+    [['overview','Mã hàng của tôi'],['nominations','Đề cử người phụ trách'],['earnings','Ví hoa hồng'],['notifications','Thông báo']];
+  const screens={assign, routes, rules:rulesScreen, simulate, overview, earnings, notifications, nominations, review:reviewNominations};
   main.innerHTML=screens[page]();
   const tabs='<nav class="screen-tabs" aria-label="Mục mã hàng độc quyền">'+entries.map(([id,title])=>
     '<button data-page="'+id+'"'+(page===id?' aria-current="page"':'')+'>'+title+'</button>').join('')+'</nav>';
@@ -191,6 +227,8 @@ function render(){
   setupAreaPicker();
   restoreFilters();
   filterArea();
+  filterWallet();
+  filterNominations();
   if(page==='routes')syncLookup();
   if(page==='simulate')document.querySelector('#sim-result').innerHTML=simulationResult();
 }
@@ -215,13 +253,13 @@ function filterBar(id, province=''){
   return '<form class="filter-bar" data-filter="'+id+'" data-province="'+esc(province)+'"><div class="fields">'+
   '<label>Số điện thoại<input type="search" inputmode="tel" name="phone" placeholder="Nhập SĐT"></label>'+
   '<label>ID tài khoản<input type="search" name="id" placeholder="Nhập ID"></label>'+
-  '<label>Mã hàng<input type="search" name="sku" placeholder="Nhập mã hoặc tên sản phẩm"></label>'+
-  '<label>Tỉnh/thành<select name="province"><option value="">'+(province?'Chọn tỉnh/thành':'Tất cả tỉnh/thành')+'</option>'+options(province?{[province]:provinces[province]}:provinces,province)+'</select></label>'+
+  '<label>Mã hàng<select name="sku">'+options({'':'Tất cả mã hàng',...productOptions()},'')+'</select></label>'+
+  '<label>Tỉnh/thành<select name="province">'+provinceOptions('',province?{[province]:provinces[province]}:provinces,'Tất cả tỉnh/thành')+'</select></label>'+
   '<label>Xã/phường<select name="ward"><option value="">Tất cả xã/phường</option></select></label>'+
   '<div class="filter-actions"><button type="reset" class="secondary">Xóa lọc</button></div></div><p class="detail filter-count" role="status"></p></form>';
 }
 function filterData(item){
-  return ' data-filter-row data-phone="'+esc(item.phone)+'" data-id="'+esc(item.id)+'" data-sku="'+esc(item.sku+' '+products[item.sku])+'" data-province="'+esc(item.province)+'" data-wards="'+item.wards.join(',')+'"';
+  return ' data-filter-row data-phone="'+esc(item.phone)+'" data-id="'+esc(item.id)+'" data-sku="'+esc(item.sku)+'" data-province="'+esc(item.province)+'" data-wards="'+item.wards.join(',')+'"';
 }
 function refreshFilter(form){
   const query=Object.fromEntries(new FormData(form));
@@ -231,25 +269,24 @@ function refreshFilter(form){
   section.querySelectorAll('[data-filter-row]').forEach(row=>{
     const correctArea=(!query.province||query.province===row.dataset.province)&&(!query.ward||row.dataset.wards.split(',').includes(query.ward));
     const correctPhone=(row.dataset.phone||'').replace(/\D/g,'').includes((query.phone||'').replace(/\D/g,''));
-    row.hidden=!(correctArea&&correctPhone&&matches(row.dataset.id,query.id)&&matches(row.dataset.sku,query.sku));
+    row.hidden=!(correctArea&&correctPhone&&matches(row.dataset.id,query.id)&&(!query.sku||row.dataset.sku===query.sku));
     if(!row.hidden)visible++;
   });
   form.querySelector('.filter-count').textContent='Hiển thị '+visible+' kết quả';
   section.querySelector('[data-filter-empty]').hidden=visible>0;
 }
 function updateFilterWards(form,value=''){
-  const province=form.elements.province.value;
-  const ward=form.elements.ward;
-  ward.innerHTML='<option value="">Tất cả xã/phường</option>'+(province?wardOptions(wardIds,value,province):'');
-  ward.disabled=!province;
-  if(province)ward.value=value;
-  refreshSelectSearch(ward);
+  setRegionWard(form.elements.ward,form.elements.province.value,wardIds,value,'Tất cả xã/phường');
 }
 function restoreFilters(){
   main.querySelectorAll('[data-filter]').forEach(form=>{
     const stored=filterState[form.dataset.filter]||{};
     for(const name of ['phone','id','sku','province']){
-      if(stored[name]!==undefined)form.elements[name].value=stored[name];
+      if(stored[name]!==undefined){
+        const input=form.elements[name];
+        input.value=stored[name];
+        if(input.tagName==='SELECT')refreshSelectSearch(input);
+      }
     }
     updateFilterWards(form,stored.ward);
     refreshFilter(form);
@@ -380,7 +417,7 @@ function setupAreaPicker(){
   trigger.areaPicker=picker;
 }
 function hero(r){
- return '<div class="hero"><div><p class="eyebrow">'+esc(r.sku)+'</p><h2>'+esc(products[r.sku])+'</h2><p>Gói quản lý 30.000.000 đ</p></div>'+tag(r.status)+'</div>';
+ return '<div class="hero"><div><p class="eyebrow">'+esc(r.sku)+'</p><h2>'+esc(products[r.sku])+'</h2><p>Gói '+wardLimit(r)+' xã/phường · '+cash(currentPackage(r).price)+'</p></div>'+tag(r.status)+'</div>';
 }
 function assign(){
   const r=draft, found=route(r.province,r.ward), occupiedAddress=areaConflict(r,r.ward);
@@ -388,22 +425,27 @@ function assign(){
   const addressFeedback=occupiedAddress?'<p class="callout error" role="status">Xã/phường nhận hàng trùng địa bàn do <strong>'+esc(occupiedAddress.owner)+'</strong> phụ trách cho mã này. Hãy chọn xã/phường khác.</p>':
     r.ward>=0&&!r.assigned.includes(r.ward)?'<p class="callout alert" role="status">Xã/phường nhận hàng chưa thuộc địa bàn được chọn.</p>':'';
   return heading('Mã hàng độc quyền','Gán người quản lý, địa bàn và địa chỉ nhận hàng.')+hero(r)+
-    '<div class="metrics">'+metric('Địa bàn đã chọn',r.assigned.length+' / 10','Xã/phường')+metric('Người phụ trách',countApproved(r)+' / 10','Đã duyệt')+metric('Kho theo địa chỉ',found?found.id:'Chưa có',found?found.name:'Chờ phân tuyến')+'</div>'+
+    '<div class="metrics">'+metric('Địa bàn đã chọn',r.assigned.length+' / '+wardLimit(r),'Xã/phường')+metric('Người phụ trách',countApproved(r)+' / '+wardLimit(r),'Đã duyệt')+metric('Kho theo địa chỉ',found?found.id:'Chưa có',found?found.name:'Chờ phân tuyến')+'</div>'+
     '<div class="grid"><div class="card"><h2>Thông tin hồ sơ</h2><form id="assign-form"><div class="fields">'+
-    '<label class="wide">Sản phẩm<select name="sku">'+options(products,r.sku)+'</select></label>'+
+    '<label class="wide">Mã hàng<select name="sku">'+options(productOptions(),r.sku)+'</select></label>'+
     '<label>Người quản lý<select name="manager">'+actorOptions('manager',r.manager)+'</select></label>'+
-    '<label>GĐPTKH trực tiếp<select name="director">'+actorOptions('director',r.director)+'</select></label>'+
-    '<label>GĐ cộng đồng theo tuyến<input readonly value="'+esc(people.community[r.community]+' · '+r.community)+'"></label>'+
+    '<label>Gói xã/phường<select name="package">'+options(packageOptions(r),r.packageId)+'</select></label>'+
+    '<label>Vai trò người giới thiệu<select name="referrer-role">'+options({director:'GĐPTKH',community:'GĐ cộng đồng'},r.referrerRole)+'</select></label>'+
+    '<label>Người giới thiệu<select name="referrer">'+actorOptions(r.referrerRole,r.referrerId)+'</select></label>'+
+    (referredCommunity(r)?'<label>GĐ cộng đồng theo tuyến<input readonly value="'+esc(people.community[referredCommunity(r)]+' · '+referredCommunity(r))+'"></label>':'')+
     '</div>'+
     '<div class="line"></div><h3>Địa chỉ nhận hàng</h3><div class="fields">'+
-    '<label>Xã/phường nhận hàng<select name="ward"'+(occupiedAddress?' aria-invalid="true"':'')+'><option value="-1">Chọn xã/phường</option>'+wardOptions(wardIds,r.ward,r.province)+'</select></label>'+
+    '<label>Tỉnh/thành<select name="province" required>'+provinceOptions(r.province)+'</select></label>'+
+    '<label>Xã/phường nhận hàng<select name="ward"'+(r.province?'':' disabled')+(occupiedAddress?' aria-invalid="true"':'')+'>'+regionWardOptions(r.province,r.ward)+'</select></label>'+
     '<label class="wide">Địa chỉ cụ thể<input name="address" value="'+esc(r.address)+'" placeholder="Số nhà, đường, thôn…" maxlength="180" required></label></div>'+
     (found?'<p class="callout">Khớp phân tuyến: <strong>'+found.name+' · '+found.id+'</strong></p>':'<p class="callout alert">'+(r.ward<0?'Chọn xã/phường để tra Tổng kho.':'Địa chỉ này chưa có Tổng kho. Khoản thưởng Tổng kho chờ xử lý.')+'</p>')+
     addressFeedback+
-    '<div class="actions"><button type="button" class="secondary" data-check-draft>Kiểm tra trùng</button><button class="secondary" name="intent" value="draft">Lưu hồ sơ</button><button class="primary" name="intent" value="review">'+(r.status==='Chờ duyệt'?'Duyệt hồ sơ':r.status==='Hiệu lực'?'Lưu thay đổi':'Gửi duyệt')+'</button></div>'+statusBox()+'</form></div>'+
-    '<div><div class="card"><div class="cardhead"><h2>Địa bàn độc quyền</h2>'+tag(r.assigned.length+' / 10')+'</div><label>Tỉnh/thành<select name="province">'+options(provinces,r.province)+'</select></label>'+
-    '<button type="button" class="dropdown-trigger area-trigger" id="area-trigger">Xã/phường · Đã chọn '+r.assigned.length+' / 10</button>'+
-    '<p class="muted small area-hint">Chọn 10 xã/phường thuộc tỉnh/thành.</p>'+
+    '<div class="actions"><button type="button" class="secondary" data-check-draft>Kiểm tra trùng</button><button class="secondary" name="intent" value="draft">Lưu hồ sơ</button><button class="primary" name="intent" value="review">'+(r.status==='Chờ duyệt'?'Duyệt hồ sơ':r.status==='Đã duyệt'?'Lưu thay đổi':'Gửi duyệt')+'</button></div>'+statusBox()+'</form></div>'+
+    '<div><div class="card"><div class="cardhead"><h2>Địa bàn độc quyền</h2>'+tag(r.assigned.length+' / '+wardLimit(r))+'</div><p class="muted small">'+(r.province?esc(provinces[r.province]):'Chọn tỉnh/thành ở mục Địa chỉ nhận hàng trước.')+'</p>'+
+    '<button type="button" class="dropdown-trigger area-trigger" id="area-trigger"'+(r.province?'':' disabled')+'>Xã/phường · Đã chọn '+r.assigned.length+' / '+wardLimit(r)+'</button>'+
+    '<p class="muted small area-hint">'+(r.assigned.length>wardLimit(r)
+      ?'Số địa bàn có người phụ trách hoặc đề cử vượt giới hạn gói. Vào Quản lý xã/phường đã gán để thu hồi địa bàn dư trước khi lưu.'
+      :'Chọn '+wardLimit(r)+' xã/phường thuộc tỉnh/thành.')+'</p>'+
     (occupiedCount?'<p class="callout alert territory-feedback">'+tag('Đã có hồ sơ','warn')+occupiedCount+' xã/phường đã được gán cho mã hàng này.</p>':'')+
     '<div class="dropdown-panel area-panel"><input type="search" class="select-search" data-area-search aria-label="Tìm xã/phường độc quyền" placeholder="Tìm xã/phường…" autocomplete="off" value="'+esc(areaSearch)+'">'+
     '<div class="territories dropdown-options" id="area-options">'+wardIds.map(i=>{
@@ -414,7 +456,7 @@ function assign(){
       (occupied?tag('Trùng mã và địa bàn','danger'):r.assigned.includes(i)?tag(assignee?(assignee.approved?assignee.id:'Chờ duyệt'):'Còn trống',assignee?.approved?'good':'quiet'):'')+'</div>';
     }).join('')+'</div><p class="dropdown-empty" data-area-empty hidden>Không tìm thấy xã/phường.</p><p class="dropdown-empty field-error" data-area-message role="status"></p></div>'+
     '<div class="area-selected">'+r.assigned.map(i=>tag(wardName(r.province,i),'quiet')).join('')+'</div>'+
-    '<p class="manage-area-link"><a href="#quan-ly-dia-ban">Quản lý xã/phường đã gán</a></p></div>'+pendingCard()+'</div></div>'+
+    '<p class="manage-area-link"><a href="#quan-ly-dia-ban">Quản lý xã/phường đã gán</a></p></div><div class="card"><h2>Đề cử người phụ trách</h2><button class="secondary" data-page="review">Mở danh sách đề cử</button></div></div></div>'+
     allocationManagement()+adminRecords();
 }
 function adminRecords(){
@@ -422,13 +464,13 @@ function adminRecords(){
     ...otherAssignments.map(item=>({...item,wards:[item.ward]}))];
   return '<section class="card admin-records" data-filter-section><h2>Hồ sơ theo dõi</h2>'+filterBar('admin')+
     '<div class="scroll"><table><thead><tr><th>Mã hàng</th><th>Người quản lý</th><th>ID tài khoản</th><th>SĐT</th><th>Địa bàn</th><th>Trạng thái</th></tr></thead><tbody>'+
-    listed.map(item=>'<tr'+filterData({...item,id:item.owner,phone:phoneOf(item.owner)})+'><td>'+esc(item.sku)+'</td><td>'+esc(people.manager[item.owner]??'')+'</td><td>'+esc(item.owner)+'</td><td>'+esc(phoneOf(item.owner)||'—')+'</td><td>'+provinces[item.province]+' · '+(item.wards.length===1?wardName(item.province,item.wards[0]):item.wards.length+' xã/phường')+'</td><td>'+tag(item.status,item.status==='Hiệu lực'?'good':'quiet')+'</td></tr>').join('')+'</tbody></table></div>'+
+    listed.map(item=>'<tr'+filterData({...item,id:item.owner,phone:phoneOf(item.owner)})+'><td>'+esc(item.sku)+'</td><td>'+esc(people.manager[item.owner]??'')+'</td><td>'+esc(item.owner)+'</td><td>'+esc(phoneOf(item.owner)||'—')+'</td><td>'+provinces[item.province]+' · '+(item.wards.length===1?wardName(item.province,item.wards[0]):item.wards.length+' xã/phường')+'</td><td>'+tag(item.status,item.status==='Đã duyệt'?'good':'quiet')+'</td></tr>').join('')+'</tbody></table></div>'+
     '<p class="muted small" data-filter-empty hidden>Không tìm thấy hồ sơ phù hợp.</p></section>';
 }
 function allocationRows(){
   return [
     ...record.assigned.map(ward=>({key:'current:'+ward,ward,sku:record.sku,province:record.province,owner:record.manager,assignee:record.assignees[ward]})),
-    ...otherAssignments.flatMap((item,index)=>item.status==='Hiệu lực'?[{...item,key:'other:'+index}]:[])
+    ...otherAssignments.flatMap((item,index)=>item.status==='Đã duyệt'?[{...item,key:'other:'+index}]:[])
   ];
 }
 const assigneeLabel = item => item?.id || 'Chưa có';
@@ -487,6 +529,13 @@ function applyAllocation(data){
   const nextRecord=structuredClone(record);
   const nextOthers=structuredClone(otherAssignments);
   function applyToCurrent(target){
+    const previous=target.assignees[item.ward];
+    const pending=target.nominations.find(entry=>entry.ward===item.ward&&entry.id===previous?.id&&entry.status==='Chờ duyệt');
+    if(pending){
+      pending.status='Từ chối';
+      pending.reason=revoke?'Admin đã thu hồi địa bàn.':'Admin đã thay người phụ trách.';
+      pending.reviewedAt=Date.now();
+    }
     if(revoke){
       target.assigned=target.assigned.filter(ward=>ward!==item.ward);
       delete target.assignees[item.ward];
@@ -496,7 +545,7 @@ function applyAllocation(data){
   if(isCurrent)applyToCurrent(nextRecord);
   else {
     const index=Number(key.split(':')[1]);
-    nextOthers[index]={...nextOthers[index],assignee,status:revoke?'Đã thu hồi':'Hiệu lực'};
+    nextOthers[index]={...nextOthers[index],assignee,status:revoke?'Đã thu hồi':'Đã duyệt'};
   }
   const label=revoke?'Thu hồi địa bàn':item.assignee?'Đổi người phụ trách':'Gán người phụ trách';
   const history=[...allocationHistory,{at:Date.now(),ward:item.ward,province:item.province,sku:item.sku,owner:item.owner,label,before:item.assignee??null,after:assignee}];
@@ -512,72 +561,35 @@ function applyAllocation(data){
   document.querySelector('#quan-ly-dia-ban h2').focus({preventScroll:true});
 }
 function userTerritories(r,ids,title='Địa bàn phụ trách'){
-  return '<div class="card" data-filter-section><div class="cardhead"><h2>'+title+'</h2>'+tag(countApproved(r)+' / 10 đã duyệt','good')+'</div>'+
-    (role==='manager'?'<progress value="'+countApproved(r)+'" max="10" aria-label="Số người phụ trách đã duyệt"></progress>':'')+
+  return '<div class="card" data-filter-section><div class="cardhead"><h2>'+title+'</h2>'+tag(countApproved(r)+' / '+wardLimit(r)+' đã duyệt','good')+'</div>'+
+    (role==='manager'?'<progress value="'+countApproved(r)+'" max="'+wardLimit(r)+'" aria-label="Số người phụ trách đã duyệt"></progress>':'')+
     filterBar('user-'+role,r.province)+'<div class="territories">'+ids.map(ward=>{
       const item=r.assignees[ward], id=item?.id||'', phone=phoneOf(id,item);
       return '<div class="row"'+filterData({sku:r.sku,province:r.province,id,phone,wards:[ward]})+'><div><strong>'+wardName(r.province,ward)+'</strong><p class="detail">'+(id?esc(id+(phone?' · '+phone:'')):'Chưa có người phụ trách')+'</p></div>'+
         tag(item?(item.approved?'Đã duyệt':'Chờ duyệt'):'Còn trống',item?.approved?'good':'quiet')+'</div>';
     }).join('')+'</div><p class="muted small" data-filter-empty hidden>Không tìm thấy địa bàn phù hợp.</p></div>';
 }
-function pendingCard(){
- const items=Object.entries(record.assignees).filter(([ward,item])=>record.assigned.includes(Number(ward))&&!item.approved);
- return '<div class="card"><h2>Đề cử chờ duyệt</h2>'+
- (items.length?items.map(([ward,item])=>'<div class="row"><div><strong>'+esc(item.id)+'</strong><p class="detail">'+wardName(record.province,ward)+' · '+cash(item.amount)+'</p></div><button class="secondary" data-approve="'+ward+'">Duyệt</button></div>').join(''):'<p class="muted small nomargin">Chưa có đề cử mới.</p>')+'</div>';
-}
 function routes(){
  return heading('Phân tuyến Tổng kho','Tra Tổng kho theo tỉnh/thành và xã/phường nhận hàng.')+
   '<div class="grid"><div class="card"><h2>Địa bàn và Tổng kho</h2><div class="scroll"><table><thead><tr><th>Tỉnh/thành</th><th>Xã/phường</th><th>Tổng kho</th></tr></thead><tbody>'+
   Object.entries(provinces).map(([id,name])=>wards.map((ward,i)=>{const result=route(id,i);return '<tr><td>'+name+'</td><td>'+wardName(id,i)+'</td><td>'+(result?result.name+' · '+result.id:tag('Chưa có','warn'))+'</td></tr>';}).join('')).join('')+
-  '</tbody></table></div></div><form class="card" id="routing-form"><h2>Gán Tổng kho theo địa chỉ</h2><div class="fields"><label>Tỉnh/thành<select id="lookup-province">'+options(provinces,record.province)+'</select></label><label>Xã/phường<select id="lookup-ward">'+wardOptions(wardIds,Math.max(0,record.ward),record.province)+'</select></label><label class="wide">Tổng kho<select id="route-target"><option value="">Chưa phân tuyến</option>'+options(warehouses,'')+'</select></label></div><p id="lookup-result" class="callout" role="status"></p><div class="actions"><button class="primary">Lưu phân tuyến</button></div>'+statusBox()+'</form></div>';
+  '</tbody></table></div></div><form class="card" id="routing-form"><h2>Gán Tổng kho theo địa chỉ</h2><div class="fields"><label>Tỉnh/thành<select id="lookup-province" required>'+provinceOptions('')+'</select></label><label>Xã/phường<select id="lookup-ward" disabled required>'+regionWardOptions('')+'</select></label><label class="wide">Tổng kho<select id="route-target"><option value="">Chưa phân tuyến</option>'+options(warehouses,'')+'</select></label></div><p id="lookup-result" class="callout" role="status"></p><div class="actions"><button class="primary">Lưu phân tuyến</button></div>'+statusBox()+'</form></div>';
 }
 function ruleField(key,label,max,placeholder=''){
  return '<label>'+label+'<input name="'+key+'" type="number" min="0" max="'+max+'" step="'+(max===100?'0.01':'1')+'" value="'+esc(rules[key])+'" placeholder="'+placeholder+'"></label>';
 }
 function rulesScreen(){
- return heading('Cấu hình thưởng','Thiết lập mức thưởng và phạm vi hoa hồng cho gói quản lý 30 triệu.')+
-  '<div class="grid"><form class="card" id="rules-form"><h2>Thưởng đơn đầu</h2><p class="muted small">Đơn vị tính bằng đồng. Tổng kho lấy theo địa chỉ nhận hàng.</p><div class="fields">'+
-  ruleField('warehouse','Tổng kho',1000000000)+ruleField('director','GĐPTKH trực tiếp',1000000000)+ruleField('community','GĐ cộng đồng',1000000000,'Chờ xác nhận')+'</div>'+
-  '<div class="line"></div><h2>Hoa hồng doanh số</h2><div class="fields">'+ruleField('managerRate','Quản lý mã hàng (%)',100)+ruleField('workerRate','Phụ trách xã/phường (%)',100)+
-  '<label class="wide">Phạm vi 1% của GĐPTKH<select name="scope">'+options({'':'Chờ sếp xác nhận',sku:'Mã hàng tại địa bàn',tree:'Mọi SKU đủ điều kiện trong cây NPP'},rules.scope)+'</select></label></div>'+
-  '<div class="actions"><button class="primary">Lưu cấu hình</button></div>'+statusBox()+'</form>'+
-  '<div class="card"><h2>Điểm cần xác nhận</h2><p class="muted small">GĐ cộng đồng: mức thưởng, gói áp dụng và cách xác định tuyến nhận.</p><p class="muted small nomargin">GĐPTKH: chờ xác nhận phạm vi tính hoa hồng 1%.</p></div></div>';
-}
-function simulate(){
- return heading('Mô phỏng quyền lợi','Kiểm tra tài khoản hưởng và số tiền theo điều kiện của một đơn hàng.')+
- '<div class="grid"><form class="card" id="simulate-form"><h2>Thông tin đơn hàng</h2><div class="fields">'+
- '<label class="wide">Loại đơn<select name="type">'+options({first:'Đơn đầu gói 30 triệu',later:'Đơn từ lần thứ hai'},simulation.type)+'</select></label>'+
- '<label>Xã/phường nhận hàng<select name="ward">'+wardOptions(wards.map((_,i)=>i),simulation.ward)+'</select></label>'+
- '<label>SKU dòng hàng<select name="sku">'+options(products,simulation.sku)+'</select></label>'+
- '<label class="wide">Giá niêm yết × số lượng (đ)<input type="number" name="base" min="0" max="1000000000" required value="'+simulation.base+'"></label>'+
- '<label class="wide check"><input type="checkbox" name="eligible"'+(simulation.eligible?' checked':'')+'> Đơn đã đủ điều kiện</label>'+
- '<label class="wide check"><input type="checkbox" name="tree"'+(simulation.tree?' checked':'')+'> NPP thuộc cây GĐPTKH trực tiếp</label>'+
- '</div><div class="actions"><button class="primary">Tính thử</button></div></form><div class="card" id="sim-result"></div></div>';
-}
-function simulationResult(){
- const {type,ward,sku,base,eligible,tree}=simulation;
- const found=route(record.province,ward);
- const first=type==='first';
- const inArea=record.assigned.includes(ward);
- const match=record.sku===sku&&inArea;
- const assignee=record.assignees[ward];
- const entry=(title,id,amount)=>'<div class="row"><div><strong>'+esc(title)+'</strong><p class="detail">'+esc(id)+'</p></div><b class="amount">'+(amount===null?tag('Chờ xử lý','warn'):cash(amount))+'</b></div>';
- let body='';
- if(!eligible)body='<p class="callout alert">Đơn chưa đủ điều kiện ghi nhận.</p>';
- else if(first&&(ward!==record.ward||sku!==record.sku||!inArea))body='<p class="callout alert">Đơn kích hoạt cần khớp mã hàng và xã/phường nhận hàng trên hồ sơ. Kiểm tra địa chỉ nhận hàng.</p>';
- else if(first){
-   body=entry('Tổng kho',found?found.name+' · '+found.id:'Chưa có Tổng kho tại địa bàn',found?rules.warehouse:null);
-   body+=entry('GĐPTKH trực tiếp',people.director[record.director]+' · '+record.director,rules.director);
-   body+=entry('GĐ cộng đồng',people.community[record.community]+' · '+record.community,rules.community);
- }else{
-   if(match){
-     body+=entry('Quản lý mã hàng · '+rules.managerRate+'%',people.manager[record.manager]+' · '+record.manager,Math.round(base*rules.managerRate/100));
-     body+=entry('Phụ trách xã/phường · '+rules.workerRate+'%',assignee?.approved?assignee.id:'Công ty · Vị trí còn trống',Math.round(base*rules.workerRate/100));
-   }else body+='<p class="muted small">Dòng hàng nằm ngoài phạm vi hoa hồng địa bàn của hồ sơ này.</p>';
-   if(!rules.scope)body+=entry('GĐPTKH · 1%','Chờ xác nhận phạm vi tính',null);
-   if((rules.scope==='tree'&&tree)||(rules.scope==='sku'&&tree&&match))body+=entry('GĐPTKH · 1%',record.director,Math.round(base/100));
- }
- return '<h2>Kết quả dự kiến</h2><p class="muted small">'+(first?'Công ty giao hàng và xử lý hóa đơn':'Đơn tiếp theo · '+(found?found.name+' xử lý':'Chờ phân tuyến kho'))+'</p>'+body;
+ return heading('Cấu hình thưởng và xã/phường','Cài số xã/phường, giá gói và mức thưởng.')+
+  '<form class="card" id="rules-form"><h2>Gói xã/phường</h2><div class="package-grid">'+Object.entries(packages).map(([id,item],index)=>
+  '<fieldset><legend>Gói '+(index+1)+'</legend><label>Số xã/phường<input type="number" min="1" max="'+wards.length+'" name="'+id+'-wards" required value="'+item.wards+'"></label>'+
+  '<label>Giá gói (đ)<input type="number" min="1" max="1000000000" name="'+id+'-price" required value="'+item.price+'"></label>'+
+  '<label>Thưởng Tổng kho (đ)<input type="number" min="0" max="1000000000" name="'+id+'-warehouse" placeholder="Chưa cài" value="'+esc(Object.hasOwn(item,'warehouse')?item.warehouse:id==='p10'?rules.warehouse:null)+'"></label>'+
+  '<label>Thưởng người giới thiệu (đ)<input type="number" min="0" max="1000000000" name="'+id+'-referral" placeholder="Chưa cài" value="'+esc(Object.hasOwn(item,'referral')?item.referral:id==='p10'?rules.director:null)+'"></label>'+
+  '<label>Thưởng GĐ cộng đồng theo tuyến (đ)<input type="number" min="0" max="1000000000" name="'+id+'-community" placeholder="Chưa cài" value="'+esc(Object.hasOwn(item,'community')?item.community:id==='p10'?rules.community:null)+'"></label></fieldset>').join('')+'</div>'+
+  '<div class="line"></div><h2>Hoa hồng theo vai trò</h2><div class="fields">'+ruleField('managerRate','Quản lý mã hàng (%)',100)+ruleField('workerRate','Phụ trách mã hàng (%)',100)+
+  '<label>GĐPTKH (%)<input name="directorRate" type="number" min="0" max="100" step="0.01" required value="'+(rules.directorRate??1)+'"></label>'+
+  '<label>Phạm vi hoa hồng GĐPTKH<select name="scope">'+options({sku:'SKU và địa bàn được giao',tree:'Doanh số đủ điều kiện trong cây NPP'},rules.scope||'sku')+'</select></label></div>'+
+  '<div class="actions"><button class="primary">Lưu cấu hình</button></div>'+statusBox()+'</form>';
 }
 const rolePicker=()=>'<label class="account">Xem theo vai trò<select id="role-picker">'+options(roles,role)+'</select></label>';
 function overview(){
@@ -586,8 +598,8 @@ function overview(){
  let cards='';
  if(isManager){
    cards=userTerritories(r,r.assigned.slice().sort((a,b)=>a-b))+
-   '<div class="card"><h2>Đề cử người phụ trách</h2><form id="nomination"><div class="fields"><label>Xã/phường<select name="ward" required><option value="">Chọn xã/phường</option>'+wardOptions(r.assigned.filter(id=>!r.assignees[id]),'')+'</select></label><label>ID tài khoản<input name="id" placeholder="NPP-103" maxlength="32" aria-describedby="nomination-id-error" required><span class="field-error" id="nomination-id-error" role="status"></span></label><label>Số điện thoại<input type="tel" name="phone" maxlength="20" autocomplete="off" placeholder="SĐT người được đề cử"></label><label>Tiền hàng bàn giao (đ)<input type="number" name="amount" min="0" max="30000000" placeholder="Ví dụ 2.000.000" required></label></div><div class="actions"><button class="primary"'+(count===10||r.assigned.every(id=>r.assignees[id])?' disabled':'')+'>Gửi đề cử</button></div></form><div class="line"></div><div class="cardhead"><div><h3>Đăng ký thêm mã hàng</h3><p class="detail">'+(count===10?'Đã đủ 10 người được duyệt.':'Mở khi có đủ 10 người được duyệt.')+'</p></div></div>'+
-   '<form id="next-sku" class="actions"><label>Mã hàng mới<select name="sku" required '+(count<10?'disabled':'')+'><option value="">Chọn mã hàng</option>'+options(Object.fromEntries(Object.entries(products).filter(([sku])=>sku!==r.sku&&!r.requests.includes(sku))), '')+'</select></label><button class="secondary"'+(count<10?' disabled':'')+'>Gửi đăng ký</button></form>'+
+   '<div class="card"><h2>Đề cử người phụ trách</h2><p class="muted">Gửi ID NPP và số điện thoại để Admin duyệt.</p><button class="secondary" data-page="nominations">Mở danh sách đề cử</button><div class="line"></div><div class="cardhead"><div><h3>Đăng ký thêm mã hàng</h3><p class="detail">'+(count>=wardLimit(r)?'Đã duyệt đủ người phụ trách.':'Mở khi đủ '+wardLimit(r)+' người phụ trách đã duyệt.')+'</p></div></div>'+
+   '<form id="next-sku" class="actions"><label>Mã hàng mới<select name="sku" required '+(count<wardLimit(r)?'disabled':'')+'><option value="">Chọn mã hàng</option>'+options(productOptions(Object.fromEntries(Object.entries(products).filter(([sku])=>sku!==r.sku&&!r.requests.includes(sku)))), '')+'</select></label><button class="secondary"'+(count<wardLimit(r)?' disabled':'')+'>Gửi đăng ký</button></form>'+
    (r.requests.length?'<p class="callout">Đang chờ xử lý: '+r.requests.map(sku=>esc(products[sku])).join(', ')+'</p>':'')+statusBox()+'</div>';
  }else{
   const assignedWorker=Object.entries(r.assignees).find(([ward,item])=>r.assigned.includes(Number(ward))&&item.approved);
@@ -595,7 +607,7 @@ function overview(){
     worker:['Địa bàn của tôi',assignedWorker?wardName(r.province,assignedWorker[0])+' · '+assignedWorker[1].id:'Chưa có vị trí được duyệt','Hoa hồng trên mã hàng giao đến xã/phường đã được duyệt.'],
     warehouse:['Phân tuyến nhận hàng',found?found.name:'Chưa có Tổng kho','Theo dõi thưởng đơn đầu và các đơn từ lần thứ hai.'],
     director:['Người quản lý trực tiếp phát triển',people.manager[r.manager],r.manager+' · '+count+' NPP đã duyệt'],
-    community:['Tuyến phát triển khách hàng',people.director[r.director],r.director+' · '+people.community[r.community]]
+    community:['Người giới thiệu và tuyến trên',referralName(r),[r.referrerId,referredCommunity(r)].filter(Boolean).join(' · ')]
   }[role];
   cards='<div class="card"><h2>'+esc(info[0])+'</h2><div class="row"><div><strong>'+esc(info[1])+'</strong><p class="detail">'+esc(info[2])+'</p></div></div></div>'+userTerritories(r,isWorker?(assignedWorker?[Number(assignedWorker[0])]:[]):r.assigned,'Địa bàn theo dõi');
  }
@@ -605,28 +617,17 @@ function overview(){
  metric('Quyền lợi',isManager?rules.managerRate+'%':isWorker?rules.workerRate+'%':role==='community'&&rules.community===null?'Chờ duyệt':'Theo đơn',isManager||isWorker?'Trên doanh số đủ điều kiện':'Xem chi tiết quyền lợi')+'</div>'+
  '<div class="grid usergrid">'+cards+'</div>';
 }
-function earnings(){
- const data={
-  manager:['Hoa hồng quản lý',rules.managerRate+'%','Dòng mã hàng đủ điều kiện giao đến địa bàn quản lý.'],
-  worker:['Hoa hồng xã/phường',rules.workerRate+'%','Doanh số mã hàng đủ điều kiện tại xã/phường phụ trách.'],
-  warehouse:['Thưởng đơn đầu',cash(rules.warehouse),'Khi địa chỉ nhận của đơn đủ điều kiện khớp địa bàn Tổng kho.'],
-  director:['Thưởng phát triển',cash(rules.director),'Khi đơn đầu đủ điều kiện và tài khoản được ghi nhận trực tiếp.'],
-  community:['Thưởng theo tuyến',rules.community===null?'Chờ xác nhận':cash(rules.community),'Áp dụng khi có cấu hình và hồ sơ đủ điều kiện theo tuyến đã xác nhận.']
- }[role];
- return heading('Quyền lợi của tôi','Xem căn cứ ghi nhận và trạng thái giao dịch theo vai trò.',rolePicker())+
- '<div class="hero"><div><p class="eyebrow">'+esc(roles[role])+'</p><h2>'+data[1]+'</h2><p>'+data[0]+'</p></div></div>'+
- '<div class="card"><h2>Chi tiết quyền lợi</h2><p class="muted small">'+data[2]+'</p>'+
- (role==='director'?'<p class="callout">Hoa hồng 1% · '+(rules.scope?(rules.scope==='tree'?'Mọi SKU đủ điều kiện trong cây NPP':'Mã hàng đủ điều kiện tại địa bàn'):'Chờ xác nhận phạm vi tính')+'</p>':'')+
- '<div class="line"></div><h3>Lịch sử ghi nhận</h3><p class="muted small nomargin">Chưa có giao dịch chi trả.</p></div>';
-}
 function syncLookup(){
  const province=document.querySelector('#lookup-province');
  if(!province)return;
- const result=route(province.value,Number(document.querySelector('#lookup-ward').value));
+ const ward=document.querySelector('#lookup-ward').value;
+ const result=route(province.value,ward);
  const target=document.querySelector('#lookup-result');
  target.classList.toggle('alert',!result);
  document.querySelector('#route-target').value=result?.id??'';
- target.textContent=result?result.name+' · '+result.id:'Chưa có Tổng kho tại xã/phường này.';
+ refreshSelectSearch(document.querySelector('#route-target'));
+ target.textContent=!province.value?'Chọn tỉnh/thành trước.':!ward?'Chọn xã/phường để tra Tổng kho.':
+   result?result.name+' · '+result.id:'Chưa có Tổng kho tại xã/phường này.';
 }
 function chooseMode(next){
   mode=next;
@@ -643,12 +644,14 @@ function validateNominationId(input){
   return duplicate;
 }
 function draftProblem(full=true){
+  if(!Object.hasOwn(provinces,draft.province))return 'Chọn tỉnh/thành trước khi chọn xã/phường.';
   const ward=draft.assigned.find(id=>areaConflict(draft,id));
   const conflict=areaConflict(draft,draft.ward)??(ward===undefined?null:areaConflict(draft,ward));
   if(conflict)return 'Trùng mã hàng và địa bàn tại '+wardName(draft.province,conflict.ward)+'. Người quản lý '+conflict.owner+' đang phụ trách.';
+  if(draft.assigned.length>wardLimit(draft))return 'Số địa bàn đang vượt quá giới hạn của gói. Thu hồi hoặc bỏ chọn địa bàn dư trước khi lưu.';
   if(!full)return '';
-  if(draft.assigned.length!==10)return 'Cần chọn đủ 10 xã/phường. Hiện đã chọn '+draft.assigned.length+'.';
-  if(!draft.assigned.includes(draft.ward))return 'Xã/phường nhận hàng phải thuộc 10 xã/phường đã chọn.';
+  if(draft.assigned.length!==wardLimit(draft))return 'Gói này cần '+wardLimit(draft)+' xã/phường. Hiện đã chọn '+draft.assigned.length+'.';
+  if(!draft.assigned.includes(draft.ward))return 'Xã/phường nhận hàng phải nằm trong địa bàn đã chọn.';
   if(!draft.address.trim())return 'Nhập địa chỉ nhận hàng cụ thể.';
   return '';
 }
@@ -671,10 +674,12 @@ nav.addEventListener('click',event=>{
    return;
  }
  document.body.classList.remove('drawer-open');
- go(mode==='admin'?'assign':'overview');
+ go(mode==='admin'?'assign':btn.dataset.menu==='feature'?'overview':btn.dataset.menu);
 });
 main.addEventListener('input',event=>{
  const input=event.target;
+ if(input.name==='query'&&input.closest('#wallet-filter'))filterWallet();
+ if(input.name==='query'&&input.closest('#nomination-filter'))filterNominations();
  const filter=input.closest('[data-filter]');
  if(filter&&input.type==='search'&&!input.classList.contains('select-search'))refreshFilter(filter);
  if(input.hasAttribute('data-area-search')){areaSearch=input.value;filterArea();}
@@ -689,35 +694,56 @@ main.addEventListener('change',event=>{
    if(el.name)refreshFilter(filter);
    return;
  }
+ if(el.closest('#wallet-filter')){
+   if(el.name==='province')setRegionWard(el.form.elements.ward,el.value,wardIds,'','Tất cả xã/phường');
+   filterWallet();return;
+ }
+ if(el.name==='province'&&el.form?.getAttribute('id')==='nomination'){
+   setRegionWard(el.form.elements.ward,el.value,openNominationWards());
+   return;
+ }
+ if(el.name==='province'&&el.form?.getAttribute('id')==='simulate-form'){
+   setRegionWard(el.form.elements.ward,el.value);
+   return;
+ }
+ if(el.closest('#nomination-filter')){filterNominations();return;}
  if(el.id==='role-picker'){
    role=el.value;message='';render();
    selectSearches.get(main.querySelector('#role-picker'))?.trigger.focus({preventScroll:true});
    return;
  }
  if(el.id==='lookup-province'){
-   const ward=document.querySelector('#lookup-ward');
-   ward.innerHTML=wardOptions(wardIds,0,el.value);
-   refreshSelectSearch(ward);
+   setRegionWard(document.querySelector('#lookup-ward'),el.value);
  }
  if(el.id.startsWith('lookup-')){syncLookup();return;}
  if(page!=='assign')return;
  if(el.dataset.ward!==undefined){
   const id=Number(el.dataset.ward);
-  const warning=el.checked&&draft.assigned.length>=10?'Đã đủ 10 xã/phường. Bỏ một xã/phường trước khi chọn thêm.':
-    !el.checked&&(draft.assignees[id]||(record.status==='Hiệu lực'&&record.sku===draft.sku&&record.assigned.includes(id)))?'Địa bàn đã được gán. Chọn Thu hồi trong mục Quản lý xã/phường đã gán.':'';
+  const warning=el.checked&&draft.assigned.length>=wardLimit(draft)?'Gói này tối đa '+wardLimit(draft)+' xã/phường. Bỏ một địa bàn trước khi chọn thêm.':
+    !el.checked&&(draft.assignees[id]||(record.status==='Đã duyệt'&&record.sku===draft.sku&&record.assigned.includes(id)))?'Địa bàn đã được gán. Chọn Thu hồi trong mục Quản lý xã/phường đã gán.':'';
   if(warning){
     el.checked=!el.checked;
     main.querySelector('[data-area-message]').textContent=warning;
     return;
   }
   draft.assigned=el.checked?[...draft.assigned,id]:draft.assigned.filter(ward=>ward!==id);
- }else if(el.name==='ward')draft.ward=Number(el.value);
- else if(el.name==='director'){
-   draft.director=el.value;
-   draft.community=el.value==='GĐ-101'?'CĐ-011':'CĐ-012';
- }else if(el.name==='sku'||el.name==='province'){
-   if(draft.status==='Hiệu lực'){el.value=draft[el.name];refreshSelectSearch(el);notice('Hồ sơ đã hiệu lực. Dùng luồng điều chuyển để đổi mã hàng hoặc tỉnh/thành.');return;}
-   if(el.name==='province')areaSearch='';
+ }else if(el.name==='ward')draft.ward=el.value===''?-1:Number(el.value);
+ else if(el.name==='package'){
+   draft.packageId=el.value;
+   draft.packageSnapshot=el.value===record.packageId?record.packageSnapshot:undefined;
+   const reserved=draft.assigned.filter(ward=>draft.assignees[ward]);
+   const available=draft.assigned.filter(ward=>!draft.assignees[ward]);
+   available.sort((a,b)=>Number(b===draft.ward)-Number(a===draft.ward));
+   const keep=new Set([...reserved,...available.slice(0,Math.max(0,wardLimit(draft)-reserved.length))]);
+   draft.assigned=draft.assigned.filter(ward=>keep.has(ward));
+   if(!keep.has(draft.ward)){draft.ward=-1;draft.address='';}
+ }else if(el.name==='referrer-role'){
+   draft.referrerRole=el.value;
+   draft.referrerId=Object.keys(people[el.value])[0];
+ }else if(el.name==='referrer')draft.referrerId=el.value;
+ else if(el.name==='sku'||el.name==='province'){
+   if(draft.status==='Đã duyệt'){el.value=draft[el.name];refreshSelectSearch(el);notice('Hồ sơ đã hiệu lực. Dùng luồng điều chuyển để đổi mã hàng hoặc tỉnh/thành.');return;}
+   if(el.name==='province'){areaSearch='';draft.address='';}
    draft[el.name]=el.value;draft.assignees={};draft.assigned=[];draft.ward=-1;
  }else if(el.name==='manager')draft.manager=el.value;
  else return;
@@ -736,6 +762,8 @@ main.addEventListener('click',event=>{
  const operation=event.target.closest('[data-allocation]');
  if(operation){openAllocation(operation.dataset.allocation,operation.dataset.operation);return;}
  if(event.target.closest('[data-allocation-cancel]')){document.querySelector('#allocation-dialog').close();return;}
+ const workflowAction=event.target.closest('[data-workflow]');
+ if(workflowAction){handleWorkflowAction(workflowAction);return;}
  const tab=event.target.closest('[data-page]');
  if(tab){go(tab.dataset.page);return;}
  if(event.target.closest('[data-check-draft]')){
@@ -744,48 +772,44 @@ main.addEventListener('click',event=>{
    notice(problem||('Không trùng mã hàng và địa bàn. '+(found?'Tổng kho nhận hàng: '+found.name+'.':'Xã/phường nhận hàng chưa có Tổng kho.')),Boolean(problem));
    return;
  }
- const button=event.target.closest('[data-approve]');
- if(!button)return;
- const ward=button.dataset.approve;
- if(!record.assignees[ward]||!record.assigned.includes(Number(ward)))return;
- const item=record.assignees[ward];
- const duplicate=allocationRows().find(row=>row.key!=='current:'+ward&&row.sku===record.sku&&row.assignee?.id.toUpperCase()===item.id.toUpperCase());
- if(duplicate){notice(duplicateMessage([duplicate.ward,duplicate.assignee]),true);return;}
- if(areaConflict(record,Number(ward))){notice('Xã/phường đã trùng với một hồ sơ mã hàng đang hiệu lực.',true);return;}
- record.assignees[ward].approved=true;
- issue=false;
- if(record.sku===draft.sku&&record.province===draft.province)draft.assignees[ward]={...record.assignees[ward]};
- message=save()?'Đã duyệt người phụ trách '+wardName(record.province,ward)+'.':'Đã duyệt trong phiên này. Trình duyệt không lưu được.';
- render();
 });
 main.addEventListener('reset',event=>{
  const form=event.target.closest('[data-filter]');
  if(!form)return;
  event.preventDefault();
- for(const name of ['phone','id','sku'])form.elements[name].value='';
- const province=form.elements.province;
- const source=form.dataset.province;
- province.innerHTML='<option value="">'+(source?'Chọn tỉnh/thành':'Tất cả tỉnh/thành')+'</option>'+options(source?{[source]:provinces[source]}:provinces,source);
- province.value=source;
- refreshSelectSearch(province);
+ for(const name of ['phone','id','sku','province'])form.elements[name].value='';
+ refreshSelectSearch(form.elements.sku);
+ refreshSelectSearch(form.elements.province);
  updateFilterWards(form);
  refreshFilter(form);
 });
 main.addEventListener('submit',event=>{
  event.preventDefault();
  const form=event.target, data=new FormData(form);
- if(form.hasAttribute('data-filter'))return;
+ if(form.hasAttribute('data-filter')||form.id==='wallet-filter'||form.id==='nomination-filter')return;
  if(form.id==='allocation-form'){applyAllocation(data);return;}
  issue=false;
  if(form.getAttribute('id')==='assign-form'){
    draft.address=draft.address.trim();
    const intent=event.submitter?.value??'draft';
-   const needsFullCheck=intent==='review'||draft.status==='Hiệu lực';
+   const needsFullCheck=intent==='review'||draft.status==='Đã duyệt';
    const problem=draftProblem(needsFullCheck);
    if(problem){notice(problem,true);return;}
    if(!draft.address){notice('Nhập địa chỉ cụ thể.',true);return;}
-   if(intent==='review')draft.status=draft.status==='Nháp'?'Chờ duyệt':'Hiệu lực';
    const next=structuredClone(draft);
+   if(intent==='review'){
+     next.status=draft.status==='Nháp'?'Chờ duyệt':'Đã duyệt';
+   }
+   if(next.status!=='Nháp')next.packageSnapshot={...currentPackage(draft)};
+   next.director=next.referrerRole==='director'?next.referrerId:'';
+   next.community=next.referrerRole==='community'?next.referrerId:referredCommunity(next);
+   for(const item of next.nominations){
+     if(item.status==='Chờ duyệt'&&(item.sku!==next.sku||!next.assigned.includes(item.ward))){
+       item.status='Từ chối';
+       item.reason='Mã hàng hoặc địa bàn trên hồ sơ đã thay đổi.';
+       item.reviewedAt=Date.now();
+     }
+   }
    const nextHistory=[...allocationHistory];
    for(const ward of next.assigned){
      if(next.sku===record.sku&&next.province===record.province&&record.assigned.includes(ward))continue;
@@ -794,55 +818,36 @@ main.addEventListener('submit',event=>{
    try {saveAllocations(next,otherAssignments,nextHistory);}
    catch {notice('Trình duyệt không lưu được hồ sơ. Vui lòng thử lại.',true);return;}
    record=next;
+   draft=structuredClone(record);
    allocationHistory=nextHistory;
    message='Đã lưu hồ sơ · '+record.status+'.';
    render();
  }else if(form.getAttribute('id')==='rules-form'){
-   const values=Object.fromEntries(data);
-   if(['warehouse','director','managerRate','workerRate'].some(key=>values[key]==='')){notice('Nhập đủ mức thưởng và tỷ lệ bắt buộc.');return;}
-   rules={warehouse:Number(values.warehouse),director:Number(values.director),community:values.community===''?null:Number(values.community),managerRate:Number(values.managerRate),workerRate:Number(values.workerRate),scope:values.scope};
-   notice(save()?'Đã lưu cấu hình.':'Đã cập nhật trong phiên này. Trình duyệt không lưu được.');
+   savePackages(data);
  }else if(form.getAttribute('id')==='routing-form'){
    const province=document.querySelector('#lookup-province').value, ward=document.querySelector('#lookup-ward').value;
+   if(!province||ward===''){notice('Chọn tỉnh/thành rồi chọn xã/phường.',true);return;}
    routing[province+'-'+ward]=document.querySelector('#route-target').value;
    message=save()?'Đã lưu phân tuyến Tổng kho.':'Đã cập nhật trong phiên này. Trình duyệt không lưu được.';
    render();
    const provinceSelect=document.querySelector('#lookup-province');
    provinceSelect.value=province;
    refreshSelectSearch(provinceSelect);
-   const wardSelect=document.querySelector('#lookup-ward');
-   wardSelect.innerHTML=wardOptions(wardIds,ward,province);
-   refreshSelectSearch(wardSelect);
+   setRegionWard(document.querySelector('#lookup-ward'),province,wardIds,ward);
    syncLookup();
  }else if(form.getAttribute('id')==='simulate-form'){
-   Object.assign(simulation,{type:data.get('type'),ward:Number(data.get('ward')),sku:data.get('sku'),base:Number(data.get('base')),eligible:data.has('eligible'),tree:data.has('tree')});
-   document.querySelector('#sim-result').innerHTML=simulationResult();
+   updateSimulation(data,event.submitter?.value==='credit');
  }else if(form.getAttribute('id')==='nomination'){
-   const ward=Number(data.get('ward')), id=data.get('id').trim().toUpperCase(), amount=Number(data.get('amount'));
-   if(data.get('ward')===''||!record.assigned.includes(ward)){notice('Chọn xã/phường thuộc địa bàn hồ sơ.',true);return;}
-   if(record.assignees[ward]){
-     const current=record.assignees[ward];
-     notice(wardName(record.province,ward)+' '+(current.approved?'đã có người phụ trách ':'đã có đề cử ')+current.id+'.',true);
-     return;
-   }
-   if(areaConflict(record,ward)){notice(wardName(record.province,ward)+' đã được gán cho hồ sơ khác của mã hàng này.',true);return;}
-   if(!id){notice('Nhập ID tài khoản cần đề cử.',true);return;}
-   if(validateNominationId(form.elements.namedItem('id'))){
-     notice('ID tài khoản bị trùng. Xem thông báo tại ô ID tài khoản.',true);
-     return;
-   }
-   const phone=data.get('phone').replace(/[^0-9+]/g,'');
-   record.assignees[ward]={id,amount,phone,approved:false};
-   message=updateRecord()?'Đã gửi đề cử. Mở Admin để duyệt.':'Đã gửi trong phiên này. Trình duyệt không lưu được.';
-   render();
+   submitNomination(data,form);
  }else if(form.getAttribute('id')==='next-sku'){
    const sku=data.get('sku');
-   if(countApproved(record)!==10||!products[sku]||sku===record.sku||record.requests.includes(sku))return;
+   if(countApproved(record)<wardLimit(record)||!products[sku]||sku===record.sku||record.requests.includes(sku))return;
    record.requests.push(sku);
    message=updateRecord()?'Đã gửi đăng ký thêm mã hàng.':'Đã gửi trong phiên này. Trình duyệt không lưu được.';
    render();
  }
 });
+initializeExclusiveWorkflow();
 render();
 </script>
 </body>

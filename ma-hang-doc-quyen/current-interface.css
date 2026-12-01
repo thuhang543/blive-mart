@@ -270,3 +270,21 @@ body[data-mode=user] .dropdown-option[aria-pressed=true] {color:white}
 .allocation-dialog label+label {margin-top:9px}
 .allocation-dialog .actions {justify-content:flex-end}
 .allocation-dialog .allocation-danger {background:#ac3333; border-color:#ac3333; color:white}
+.package-grid {display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:12px}
+.package-grid fieldset {border:1px solid var(--line);border-radius:9px;padding:12px;min-width:0}
+.package-grid legend {font-weight:700;padding:0 5px}
+.package-grid label + label {margin-top:9px}
+.workflow-filters {display:flex;flex-wrap:wrap;align-items:end;gap:9px;margin-bottom:13px}
+.workflow-filters label {flex:1 1 155px;min-width:0}
+.workflow-list td small {display:block;color:var(--muted);margin-top:3px}
+.workflow-empty {margin:10px 0 0}
+.credit-amount {color:#1e724b;white-space:nowrap}
+.notification-row {display:flex;align-items:center;justify-content:space-between;gap:10px;border-top:1px solid var(--line);padding:12px 0}
+.notification-row p {margin:4px 0}
+.notification-row small {color:var(--muted)}
+.notification-action {display:grid;justify-items:end;gap:4px}
+.wallet-dialog {width:min(100% - 24px,520px)}
+.wallet-detail-grid {display:grid;grid-template-columns:1fr 1fr;gap:7px;border-block:1px solid var(--line);padding:12px 0;font-size:14px}
+.wallet-detail-grid dd {margin:0;font-weight:600}
+.wallet-formula {padding:10px;background:#eef7f1;border-radius:6px;color:#165938}
+@media(max-width:760px){.package-grid {grid-template-columns:1fr}.workflow-filters label {flex-basis:125px}}
